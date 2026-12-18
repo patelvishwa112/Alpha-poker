@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AlphaPoker — Self-Play RL &amp; ISMCTS Casino</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-chip" aria-hidden="true">♠</span>
+      <div>
+        <h1>AlphaPoker</h1>
+        <p class="subtitle">Zero-Data Self-Play RL + Determinized ISMCTS</p>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Primary Views">
+      <button type="button" class="tab-btn active" data-tab="table" id="tab-table" aria-current="page">Casino Table</button>
+      <button type="button" class="tab-btn" data-tab="sim" id="tab-sim">Profit Simulator</button>
+      <button type="button" class="tab-btn" data-tab="lab" id="tab-lab">Self-Play Lab &amp; Audit</button>
+    </nav>
+
+    <div class="header-controls">
+      <div class="model-pill" id="header-model-pill" title="Active Model Checkpoint">
+        <span class="dot" id="model-dot"></span>
+        <span id="header-elo">Elo 1000</span>
+        <span class="sep">·</span>
+        <span id="header-hands">0 hands</span>
+        <span class="sep">·</span>
+        <span id="header-audit-badge">Audit: --/10</span>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="Game Mode">
+        <button type="button" class="seg-btn active" id="btn-mode-play" data-mode="play">Play vs AI</button>
+        <button type="button" class="seg-btn" id="btn-mode-spectate" data-mode="spectate">Watch AI Battle</button>
+      </div>
+
+      <label class="toggle-chip" for="chk-xray">
+        <input type="checkbox" id="chk-xray" class="visually-hidden-fallback">
+        <span>X-Ray Cards</span>
+      </label>
+
+      <button type="button" class="btn btn-secondary" id="btn-open-settings">Table Rules</button>
+      <button type="button" class="btn btn-gold" id="btn-new-session">New Session</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- TAB 1: CASINO TABLE & ALPHAGO BRAIN INSPECTOR -->
+    <section id="view-table" class="view-section active">
+      <div class="casino-layout">
+        <div class="table-stage">
+          <div class="lifecycle-banner" id="lifecycle-banner" hidden></div>
+
+          <div class="felt-wrapper">
+            <div class="poker-felt" id="poker-felt">
+              <div class="felt-inner-ring">
+                <div class="table-center">
+                  <div class="street-row">
+                    <span class="hand-badge" id="hand-number-badge">Hand #1</span>
+                    <span class="street-badge" id="street-badge">Preflop</span>
+                  </div>
+
+                  <div class="pot-display">
+                    <span class="pot-label">TOTAL POT</span>
+                    <span class="pot-amount" id="pot-amount">$0</span>
+                  </div>
+                  <div class="side-pots" id="side-pots"></div>
+
+                  <div class="board-cards" id="board-cards" aria-label="Community Cards"></div>
+
+                  <div class="showdown-banner" id="showdown-banner" hidden></div>
+                </div>
+              </div>
+
+              <!-- Seats injected dynamically around the oval -->
+              <div class="seats-layer" id="seats-layer"></div>
+            </div>
+          </div>
+
+          <!-- Action Controls Dock -->
+          <div class="action-dock" id="action-dock">
+            <div id="play-controls" class="controls-row">
+              <div class="primary-actions">
+                <button type="button" class="btn btn-danger" id="act-fold" disabled>Fold</button>
+                <button type="button" class="btn btn-call" id="act-call" disabled>Check / Call</button>
+                <button type="button" class="btn btn-raise" id="act-allin" disabled>All-In</button>
+                <button type="button" class="btn btn-coach" id="act-coach" disabled>Ask AlphaPoker Coach</button>
+                <button type="button" class="btn btn-gold" id="act-next-hand" hidden>Deal Next Hand</button>
+              </div>
+              <div class="raise-controls" id="raise-controls">
+                <div class="pot-presets" id="pot-presets"></div>
+                <div class="slider-group">
+                  <label for="raise-slider">Raise To:</label>
+                  <input type="range" id="raise-slider" min="4" max="200" step="1" value="10">
+                  <input type="number" id="raise-input" min="4" max="200" step="1" value="10" aria-label="Raise to amount">
+                  <button type="button" class="btn btn-raise" id="act-custom-raise">Raise</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="spectate-controls" class="controls-row" hidden>
+              <button type="button" class="btn btn-gold" id="spec-toggle-play">Pause Auto-Play</button>
+              <button type="button" class="btn btn-secondary" id="spec-step">Step 1 Move</button>
+              <button type="button" class="btn btn-secondary" id="spec-next-hand" hidden>Deal Next Hand</button>
+              <label class="speed-control" for="spec-speed">
+                <span>Speed: <strong id="spec-speed-label">0.6s</strong></span>
+                <input type="range" id="spec-speed" min="150" max="2000" step="50" value="600">
+              </label>
+              <label class="toggle-chip" for="spec-autodeal">
+                <input type="checkbox" id="spec-autodeal" class="visually-hidden-fallback" checked>
+                <span>Auto-Deal Next Hand</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- AlphaGo Live Brain Inspector -->
+        <aside class="brain-sidebar" aria-label="AlphaGo Brain Inspector">
+          <div class="panel-card brain-panel">
+            <div class="panel-header">
+              <h2>AlphaGo Brain Inspector</h2>
+              <span class="stage-tag" id="brain-stage-tag">Ready</span>
+            </div>
+            <p class="brain-actor" id="brain-actor">Waiting for AI decision or Coach query...</p>
+
+            <div class="brain-kpis">
+              <div class="kpi-box">
+                <span class="kpi-label">Win Probability</span>
+                <span class="kpi-value" id="brain-win-prob">--%</span>
+                <div class="prob-bar"><div class="prob-fill" id="brain-win-bar" style="width: 0%"></div></div>
+              </div>
+              <div class="kpi-box">
+                <span class="kpi-label">Expected Value (EV)</span>
+                <span class="kpi-value" id="brain-ev-bb">-- BB</span>
+                <span class="kpi-sub" id="brain-telemetry">0 dets · 0 sims · 0 ms</span>
+              </div>
+            </div>
+
+            <div class="brain-legend">
+              <span>Action</span>
+              <span>Neural Prior P(a) vs Search π(a)</span>
+              <span>Q (BB)</span>
+            </div>
+            <div class="brain-actions-list" id="brain-actions-list">
+              <div class="empty-hint">Click <strong>Ask AlphaPoker Coach</strong> or step AI turns to inspect live PUCT search distributions.</div>
+            </div>
+          </div>
+
+          <div class="panel-card log-panel">
+            <div class="panel-header">
+              <h2>Table &amp; Session Log</h2>
+            </div>
+            <div class="event-log" id="event-log" aria-live="polite"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: REAL-LIFE PROFIT & CONSISTENCY SIMULATOR -->
+    <section id="view-sim" class="view-section" hidden>
+      <div class="lab-grid">
+        <!-- Config Card -->
+        <div class="panel-card sim-config-card">
+          <div class="panel-header">
+            <div>
+              <h2>Real-Life Profit &amp; Consistency Simulator</h2>
+              <p class="panel-desc">
+                See what to expect if AlphaPoker plays beside real players under official No-Limit Texas Hold'em rules.
+                A <strong>Game</strong> is a single hand dealt at the table; a <strong>Session</strong> is multiple rounds with the same players (with blinds, side pots, stop-loss/take-profit, exits &amp; rejoins).
+              </p>
+            </div>
+            <span class="stage-tag" id="sim-status-badge">Ready</span>
+          </div>
+
+          <form id="sim-form" class="sim-form">
+            <div class="sim-form-grid">
+              <label>
+                <span>Real-Life Scenario Preset</span>
+                <select id="sim-preset">
+                  <option value="casino" selected>Casino $1/$2 ($200 buy-in · 15×40)</option>
+                  <option value="micro">Micro $1/$2 ($20 buy-in · 15×40)</option>
+                  <option value="standard">Standard $5/$10 ($1,000 buy-in · 15×40)</option>
+                  <option value="vip">VIP $50/$100 ($20K buy-in · 12×40)</option>
+                  <option value="highroller">High-Roller $5K/$10K ($3M buy-in · 12×40)</option>
+                  <option value="wild">Wild Mixed Budgets ($10–$3M at $1/$2)</option>
+                  <option value="custom">Custom Configuration</option>
+                </select>
+              </label>
+
+              <label>
+                <span>Opponent Room Type</span>
+                <select id="sim-opponents">
+                  <option value="realistic_casino" selected>Realistic Casino (Mixed Fish, Gamblers &amp; Regs)</option>
+                  <option value="soft_home_game">Soft Home Game (Loose Passive &amp; Random)</option>
+                  <option value="tough_regulars">Tough Regulars (TAG, LAG, GTO &amp; Pro)</option>
+                  <option value="pro_high_stakes">High-Stakes Pros (GTO &amp; Exploitative Sharks)</option>
+                  <option value="all_alphapoker">Mirror Match (All AlphaPoker Models)</option>
+                </select>
+              </label>
+
+              <label>
+                <span>Sessions (Sit-Downs)</span>
+                <input type="number" id="sim-sessions" min="1" max="60" value="15">
+              </label>
+
+              <label>
+                <span>Games (Hands) / Session</span>
+                <input type="number" id="sim-games" min="5" max="200" value="40">
+              </label>
+
+              <label>
+                <span>Players at Table (2–8)</span>
+                <input type="number" id="sim-seats" min="2" max="8" value="6">
+              </label>
+
+              <label>
+                <span>Big Blind ($)</span>
+                <input type="number" id="sim-bb" min="2" max="1000000" step="2" value="2">
+              </label>
+
+              <label>
+                <span>Model Buy-In / Session ($)</span>
+                <input type="number" id="sim-hero-buyin" min="10" max="10000000" value="200">
+              </label>
+
+              <label>
+                <span>Opp Min Buy-In (BB)</span>
+                <input type="number" id="sim-opp-min" min="5" max="1000000" value="40">
+              </label>
+
+              <label>
+                <span>Opp Max Buy-In (BB)</span>
+                <input type="number" id="sim-opp-max" min="5" max="2000000" value="200">
+              </label>
+
+              <label>
+                <span>Stop-Loss Exit (% Lost)</span>
+                <input type="number" id="sim-stoploss" min="10" max="100" value="75">
+              </label>
+
+              <label>
+                <span>Take-Profit Exit (% Gain)</span>
+                <input type="number" id="sim-takeprofit" min="50" max="2000" value="250">
+              </label>
+
+              <label>
+                <span>Random Exit / Join Prob (%)</span>
+                <div class="dual-input">
+                  <input type="number" id="sim-randexit" min="0" max="50" value="4" aria-label="Random exit probability percent" title="Random exit %">
+                  <input type="number" id="sim-rejoin" min="0" max="100" value="45" aria-label="Rejoin probability percent" title="Rejoin %">
+                </div>
+              </label>
+            </div>
+
+            <div class="sim-options-row">
+              <label class="toggle-chip" for="sim-auto-rebuy">
+                <input type="checkbox" id="sim-auto-rebuy" class="visually-hidden-fallback" checked>
+                <span>Auto-Rebuy Model if Busted</span>
+              </label>
+              <label class="toggle-chip" for="sim-log-uniform">
+                <input type="checkbox" id="sim-log-uniform" class="visually-hidden-fallback">
+                <span>Log-Uniform Mixed Budgets</span>
+              </label>
+              <label class="toggle-chip" for="sim-use-mcts">
+                <input type="checkbox" id="sim-use-mcts" class="visually-hidden-fallback">
+                <span>Enable ISMCTS Search (Deeper, Slower)</span>
+              </label>
+              <div class="sim-mcts-params" id="sim-mcts-params" hidden>
+                <label class="inline-num">
+                  <span>Dets</span>
+                  <input type="number" id="sim-dets" min="1" max="16" value="4">
+                </label>
+                <label class="inline-num">
+                  <span>Sims</span>
+                  <input type="number" id="sim-sims" min="2" max="32" value="10">
+                </label>
+              </div>
+              <div class="sim-actions">
+                <button type="submit" class="btn btn-gold" id="btn-sim-start">Run Profit Simulation</button>
+                <button type="button" class="btn btn-danger" id="btn-sim-stop" disabled>Stop Early</button>
+              </div>
+            </div>
+          </form>
+
+          <progress id="sim-progress" max="100" value="0" hidden></progress>
+          <p class="train-msg" id="sim-msg">Configure table parameters above and click <strong>Run Profit Simulation</strong> to see real-life profit &amp; loss across sessions and games.</p>
+        </div>
+
+        <!-- Plain-English Verdict Banner -->
+        <div class="panel-card sim-verdict-card" id="sim-verdict-card" hidden>
+          <div class="verdict-top">
+            <span class="verdict-badge" id="sim-verdict-badge">--</span>
+            <h3 id="sim-verdict-headline">--</h3>
+          </div>
+          <p class="verdict-text" id="sim-verdict-text"></p>
+        </div>
+
+        <!-- 6 Consistency & Profit KPI Cards -->
+        <div class="sim-kpis" id="sim-kpis" hidden>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Total Net Profit / Loss</span>
+            <strong class="stat-val" id="sim-kpi-profit">$0</strong>
+            <span class="stat-sub" id="sim-kpi-profit-sub">0 BB · ROI 0%</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Profitable Sessions</span>
+            <strong class="stat-val" id="sim-kpi-consistency">0 / 0</strong>
+            <span class="stat-sub" id="sim-kpi-streak">Longest win streak: 0 sessions</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Avg Profit / Session</span>
+            <strong class="stat-val" id="sim-kpi-avg-sess">$0</strong>
+            <span class="stat-sub" id="sim-kpi-best-worst">Best: $0 · Worst: $0</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Expected Live Pace (~30 games/hr)</span>
+            <strong class="stat-val" id="sim-kpi-hourly">$0 / hr</strong>
+            <span class="stat-sub" id="sim-kpi-bb100">0 BB/100 · $0 / game</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Max Drawdown (Worst Dip)</span>
+            <strong class="stat-val" id="sim-kpi-dd">$0</strong>
+            <span class="stat-sub" id="sim-kpi-rebuys">0 BB dip · 0 rebuys</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Time Spent in Profit</span>
+            <strong class="stat-val" id="sim-kpi-inprofit">0%</strong>
+            <span class="stat-sub" id="sim-kpi-style">Win 0% · VPIP/PFR/AF</span>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="charts-row" id="sim-charts-row" hidden>
+          <div class="panel-card chart-card">
+            <div class="panel-header">
+              <h3>Cumulative Bankroll Curve ($ across Games &amp; Sessions)</h3>
+            </div>
+            <div id="chart-sim-bankroll" class="svg-chart"></div>
+          </div>
+          <div class="panel-card chart-card">
+            <div class="panel-header">
+              <h3>Profit / Loss per Session ($)</h3>
+            </div>
+            <div id="chart-sim-sessions" class="svg-chart"></div>
+          </div>
+        </div>
+
+        <!-- Responsive Session-by-Session Breakdown Table -->
+        <div class="panel-card" id="sim-table-card" hidden>
+          <div class="panel-header">
+            <div>
+              <h2>Session-by-Session Profit &amp; Consistency Log</h2>
+              <p class="panel-desc">Click any session row to inspect every individual game (hand) played in that session.</p>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="sim-sessions-caption" class="table-wrapper">
+            <table class="responsive-data-table sim-sessions-table">
+              <caption id="sim-sessions-caption" class="sr-only">Session-by-session profit and loss results</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Session</th>
+                  <th scope="col">Games</th>
+                  <th scope="col">Buy-In + Rebuys</th>
+                  <th scope="col">End Stack</th>
+                  <th scope="col">Net P/L ($)</th>
+                  <th scope="col">Net P/L (BB)</th>
+                  <th scope="col">BB/100</th>
+                  <th scope="col">Games Won</th>
+                  <th scope="col">Best / Worst Game</th>
+                  <th scope="col">Result</th>
+                </tr>
+              </thead>
+              <tbody id="sim-sessions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Game-by-Game Drill-Down Panel -->
+        <div class="panel-card" id="sim-games-card" hidden>
+          <div class="panel-header">
+            <div>
+              <h3 id="sim-games-title">Session #1 — Game-by-Game Breakdown</h3>
+              <p class="panel-desc" id="sim-games-subtitle"></p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-close-games">Close</button>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="sim-games-caption" class="table-wrapper">
+            <table class="responsive-data-table sim-games-table">
+              <caption id="sim-games-caption" class="sr-only">Game-by-game hand log for selected session</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Game #</th>
+                  <th scope="col">Model Cards</th>
+                  <th scope="col">Community Board</th>
+                  <th scope="col">Pot</th>
+                  <th scope="col">Net P/L ($)</th>
+                  <th scope="col">Net P/L (BB)</th>
+                  <th scope="col">Stack After</th>
+                  <th scope="col">Outcome</th>
+                </tr>
+              </thead>
+              <tbody id="sim-games-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SELF-PLAY TRAINING LAB & STRESS-TEST AUDIT -->
+    <section id="view-lab" class="view-section" hidden>
+      <div class="lab-grid">
+        <div class="lab-kpis">
+          <div class="panel-card stat-card">
+            <span class="stat-label">Self-Play Hands Trained</span>
+            <strong class="stat-val" id="lab-total-hands">0</strong>
+            <span class="stat-sub" id="lab-stage">Stage: --</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Estimated Elo</span>
+            <strong class="stat-val gold-text" id="lab-elo">1000</strong>
+            <span class="stat-sub" id="lab-params">Model params: --</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Unseen-Seed Raw BB/100</span>
+            <strong class="stat-val" id="lab-raw-bb100">--</strong>
+            <span class="stat-sub" id="lab-raw-pass">Pass: -- / 10</span>
+          </div>
+          <div class="panel-card stat-card">
+            <span class="stat-label">Unseen-Seed MCTS BB/100</span>
+            <strong class="stat-val emerald-text" id="lab-mcts-bb100">--</strong>
+            <span class="stat-sub" id="lab-mcts-pass">Pass: -- / 10</span>
+          </div>
+        </div>
+
+        <!-- 10-Condition Casino Stress-Test Matrix -->
+        <div class="panel-card audit-card">
+          <div class="panel-header">
+            <div>
+              <h2>10-Condition Casino Stress-Test Matrix</h2>
+              <p class="panel-desc">Automated multi-budget ($10 to $3M+), multi-exit, multi-opponent verification on unseen seeds.</p>
+            </div>
+            <div class="audit-actions">
+              <label class="toggle-chip" for="chk-audit-mcts">
+                <input type="checkbox" id="chk-audit-mcts" class="visually-hidden-fallback">
+                <span>Use MCTS</span>
+              </label>
+              <button type="button" class="btn btn-gold" id="btn-run-audit">Run Live Audit</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>Condition</th>
+                  <th>Target</th>
+                  <th>Baseline BB/100</th>
+                  <th>Trained Raw BB/100</th>
+                  <th>Trained MCTS BB/100</th>
+                  <th>Win Rate</th>
+                  <th>VPIP / PFR / AF</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <tr><td colspan="8" class="empty-hint">Loading audit report...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="charts-row">
+          <div class="panel-card chart-card">
+            <div class="panel-header">
+              <h3>Self-Play Learning Curve (BB/100 &amp; Elo)</h3>
+            </div>
+            <div id="chart-bb100" class="svg-chart"></div>
+          </div>
+          <div class="panel-card chart-card">
+            <div class="panel-header">
+              <h3>Loss, Entropy &amp; Style (VPIP / PFR)</h3>
+            </div>
+            <div id="chart-losses" class="svg-chart"></div>
+          </div>
+        </div>
+
+        <!-- Live Self-Play Trainer & Feedback History -->
+        <div class="bottom-lab-row">
+          <div class="panel-card trainer-card">
+            <div class="panel-header">
+              <h3>Live Self-Play Trainer (Local)</h3>
+              <span class="stage-tag" id="train-status-badge">Idle</span>
+            </div>
+            <p class="panel-desc">Continue zero-data self-play RL or AlphaZero ISMCTS expert iteration directly from the browser.</p>
+            <form id="train-form" class="train-form">
+              <label>
+                <span>Training Stage</span>
+                <select id="train-stage">
+                  <option value="ppo">Stage 1: League Self-Play PPO</option>
+                  <option value="mcts">Stage 2: AlphaZero ISMCTS Expert Iter</option>
+                </select>
+              </label>
+              <label>
+                <span>Iterations</span>
+                <input type="number" id="train-iters" value="10" min="1" max="100">
+              </label>
+              <label>
+                <span>Hands / Iter</span>
+                <input type="number" id="train-hands" value="160" min="16" max="512">
+              </label>
+              <div class="train-buttons">
+                <button type="submit" class="btn btn-gold" id="btn-train-start">Start Self-Play</button>
+                <button type="button" class="btn btn-danger" id="btn-train-stop" disabled>Stop</button>
+              </div>
+            </form>
+            <progress id="train-progress" max="100" value="0" hidden></progress>
+            <p class="train-msg" id="train-msg"></p>
+          </div>
+
+          <div class="panel-card feedback-card">
+            <div class="panel-header">
+              <h3>Automated Feedback Loop History</h3>
+            </div>
+            <div class="feedback-log" id="feedback-log"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Native Modal Dialog for Casino Table Rules & MCTS Settings -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <div class="dialog-header">
+      <h1 id="settings-title">Casino Table &amp; AlphaGo Search Rules</h1>
+      <button type="button" class="btn-icon" id="btn-close-settings" aria-label="Close settings">✕</button>
+    </div>
+    <form id="settings-form" method="dialog" class="settings-form">
+      <div class="form-grid">
+        <label>
+          <span>Stakes / Budget Preset</span>
+          <select id="cfg-preset">
+            <option value="custom">Custom Stakes</option>
+            <option value="micro">Micro ($1/$2, $10-$50 stacks)</option>
+            <option value="casino" selected>Casino ($1/$2, $80-$400 stacks)</option>
+            <option value="vip">VIP ($50/$100, $1K-$20K stacks)</option>
+            <option value="highroller">High Roller ($5K/$10K, $100K-$3M stacks)</option>
+            <option value="wild">Wild Spread ($1/$2, $10-$3M mixed stacks)</option>
+          </select>
+        </label>
+        <label>
+          <span>Seats at Table (2–8)</span>
+          <input type="number" id="cfg-seats" min="2" max="8" value="6">
+        </label>
+        <label>
+          <span>Opponent Lineup</span>
+          <select id="cfg-lineup">
+            <option value="mixed">Mixed Casino (Alpha + TAG + LAG + Station + Random)</option>
+            <option value="alphapoker_only">All AlphaPoker Models</option>
+            <option value="tag_lag">Sharks (TAG &amp; LAG)</option>
+            <option value="random_stations">Fish &amp; Gamblers (Random &amp; Station)</option>
+          </select>
+        </label>
+        <label>
+          <span>Big Blind ($)</span>
+          <input type="number" id="cfg-bb" min="2" max="1000000" step="2" value="2">
+        </label>
+        <label>
+          <span>Min Buy-In (BB)</span>
+          <input type="number" id="cfg-min-buyin" min="5" max="1000000" value="40">
+        </label>
+        <label>
+          <span>Max Buy-In (BB)</span>
+          <input type="number" id="cfg-max-buyin" min="5" max="2000000" value="200">
+        </label>
+        <label>
+          <span>Stop-Loss Exit (% Lost)</span>
+          <input type="number" id="cfg-stoploss" min="10" max="100" value="75">
+        </label>
+        <label>
+          <span>Random Exit Prob (%)</span>
+          <input type="number" id="cfg-randexit" min="0" max="50" value="4">
+        </label>
+        <label>
+          <span>New Player Join Prob (%)</span>
+          <input type="number" id="cfg-rejoin" min="0" max="100" value="40">
+        </label>
+        <label>
+          <span>MCTS Determinizations</span>
+          <input type="number" id="cfg-dets" min="1" max="24" value="6">
+        </label>
+        <label>
+          <span>MCTS Sims / Det</span>
+          <input type="number" id="cfg-sims" min="2" max="40" value="12">
+        </label>
+      </div>
+      <label class="checkbox-row" for="cfg-log-uniform">
+        <input type="checkbox" id="cfg-log-uniform" class="visually-hidden-fallback">
+        <span>Log-Uniform Mixed Budgets (for wide $10 to $3M spread)</span>
+      </label>
+      <label class="checkbox-row" for="cfg-use-mcts">
+        <input type="checkbox" id="cfg-use-mcts" class="visually-hidden-fallback" checked>
+        <span>Enable Live Determinized ISMCTS Search for AlphaPoker AI</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary" autofocus>Cancel</button>
+        <button type="submit" value="apply" class="btn btn-gold">Apply &amp; Start Session</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

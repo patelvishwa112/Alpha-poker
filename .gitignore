@@ -1,0 +1,26 @@
+# Python & environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Testing & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS & temp files
+.DS_Store
+*.tmp
+*.swp
+*.swo
+
+# Large / transient training checkpoints (keep best.pt, legacy_best_v1.pt, and JSON reports)
+checkpoints/league_pool.pt
+checkpoints/latest.pt
+checkpoints/legacy_latest_v1.pt
