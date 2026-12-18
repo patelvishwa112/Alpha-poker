@@ -392,13 +392,13 @@ def test_run_benchmark_match_accumulates_aggression_across_sessions() -> None:
         name = "EarlyAggroLatePassive"
 
         def __init__(self) -> None:
-            self.seen_hands: set[tuple[int, int]] = set()
+            self._tables: list[PokerTable] = []
             self.session_count = 0
 
         def decide(self, table: PokerTable, seat: int, rng: np.random.Generator):
-            if table.hand_number == 1 and (id(table), 1) not in self.seen_hands:
+            if all(t is not table for t in self._tables):
+                self._tables.append(table)
                 self.session_count += 1
-            self.seen_hands.add((id(table), table.hand_number))
             mask = table.legal_action_mask(seat)
             # Aggressive in sessions 1 & 2 (first 80 hands), purely passive in session 3+ (last 10 hands)
             if self.session_count <= 2:
