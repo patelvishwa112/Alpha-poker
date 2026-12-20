@@ -194,4 +194,3 @@ git add .gitattributes
 ## Further Reading
 
 - **Technical Deep-Dive & Candid Research Blog:** [BLOG.md](./BLOG.md)
-- **X (Twitter) Launch Post & Algorithmic Notes:** [X_POST.md](./X_POST.md)
