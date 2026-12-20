@@ -31,6 +31,7 @@ class MCTSDecision:
     determinizations: int
     think_ms: float
     opp_beliefs: list[dict[str, Any]] | None = field(default=None)
+    visit_counts: np.ndarray | None = field(default=None)
 
     def to_dict(
         self,
@@ -42,8 +43,9 @@ class MCTSDecision:
         for aid in range(NUM_ACTIONS):
             prior = float(self.raw_policy[aid])
             mcts_p = float(self.mcts_policy[aid])
+            visits = int(self.visit_counts[aid]) if self.visit_counts is not None else 0
             is_legal = legal_amounts is not None and aid in legal_amounts
-            if is_legal or prior > 0.005 or mcts_p > 0.005:
+            if is_legal or prior > 0.005 or mcts_p > 0.005 or visits > 0:
                 actions_breakdown.append(
                     {
                         "action_id": aid,
@@ -53,18 +55,38 @@ class MCTSDecision:
                         "prior_prob": round(prior, 4),
                         "mcts_prob": round(mcts_p, 4),
                         "q_value_bb": round(float(self.q_values_bb[aid]), 3),
+                        "visit_count": visits,
                         "selected": aid == self.action,
                     }
                 )
+        chosen_id = int(self.action)
+        chosen_name = ACTION_NAMES.get(chosen_id, str(chosen_id))
+        prior_sel = float(self.raw_policy[chosen_id]) if 0 <= chosen_id < NUM_ACTIONS else 0.0
+        mcts_sel = float(self.mcts_policy[chosen_id]) if 0 <= chosen_id < NUM_ACTIONS else 0.0
+        q_sel = float(self.q_values_bb[chosen_id]) if 0 <= chosen_id < NUM_ACTIONS else 0.0
+        if int(self.determinizations) > 0:
+            sims_per_det = max(1, int(self.simulations) // max(1, int(self.determinizations)))
+            reasoning_summary = (
+                f"ISMCTS ({int(self.determinizations)} worlds × {sims_per_det} sims): "
+                f"chose {chosen_name} (prior {prior_sel:.0%} → search {mcts_sel:.0%}, "
+                f"Q={q_sel:+.2f} BB) with {float(self.win_prob):.1%} win prob and "
+                f"{float(self.value_bb):+.2f} BB expected value."
+            )
+        else:
+            reasoning_summary = (
+                f"Direct policy: chose {chosen_name} (prior {prior_sel:.0%}, "
+                f"win prob {float(self.win_prob):.1%}, EV {float(self.value_bb):+.2f} BB)."
+            )
         return {
-            "action": int(self.action),
-            "action_name": ACTION_NAMES.get(int(self.action), str(self.action)),
+            "action": chosen_id,
+            "action_name": chosen_name,
             "win_prob": round(float(self.win_prob), 4),
             "value_bb": round(float(self.value_bb), 3),
             "simulations": int(self.simulations),
             "determinizations": int(self.determinizations),
             "think_ms": round(float(self.think_ms), 2),
             "model_stage": model_stage,
+            "reasoning_summary": reasoning_summary,
             "actions": actions_breakdown,
             "opp_beliefs": list(self.opp_beliefs) if self.opp_beliefs is not None else [],
         }
@@ -345,6 +367,8 @@ class DeterminizedISMCTS:
             pol[only_a] = 1.0
             q_vals = np.zeros(NUM_ACTIONS, dtype=np.float32)
             q_vals[only_a] = root_val_bb
+            visits_one = np.zeros(NUM_ACTIONS, dtype=np.int32)
+            visits_one[only_a] = 1
             return MCTSDecision(
                 action=only_a,
                 mcts_policy=pol,
@@ -356,6 +380,7 @@ class DeterminizedISMCTS:
                 determinizations=1,
                 think_ms=(time.perf_counter() - t0) * 1000.0,
                 opp_beliefs=opp_beliefs,
+                visit_counts=visits_one,
             )
 
         bb = float(max(1, table.config.big_blind))
@@ -556,4 +581,5 @@ class DeterminizedISMCTS:
             determinizations=self.num_determinizations,
             think_ms=think_ms,
             opp_beliefs=opp_beliefs,
+            visit_counts=total_visits.astype(np.int32),
         )

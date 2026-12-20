@@ -138,7 +138,7 @@ One of the easiest traps in building a poker AI is accidentally leaking handcraf
 ![AlphaPoker Self-Play Training Trajectory across 1,249 iterations and 1.355M hands](./docs/assets/chart_training_trajectory.png)
 *Caption: Verified training trajectory from `checkpoints/metrics.json` (1,249 iterations: 1,224 Stage 1 PPO + 25 Stage 2 ISMCTS, up to `1,355,485` cumulative hands) and `checkpoints/audit_report.json` (37 closed-loop cycles). Note how 180-hand `vs TAG` snapshots (dotted gray) swing wildly across the run from `-266` (`-266.11` at iter `1,193`) to `+311 BB/100` (`+310.83` at iter `953`, and `-266.11` to `+90.56 BB/100` in the post-Cycle-34 tail, iters `1,064–1,249`); how aggressive Cycle 16 curriculum reweighting temporarily dipped overall winrate to `-34.4 BB/100`; and how `best.pt` peaked at Cycle 34 (iter `1,063`, `825,140` hands, `+229.45 BB/100`, `12/12` pass, `LegacyElo 1658.0`). Iterations `1,064–1,249` never cleared Cycle 34's strict multi-seed gate.*
 
-You can inspect all of this live inside the third tab of the Web UI (**Self-Play Lab & Audit**), which surfaces the checkpoint KPIs, the full 12-row stress-test matrix, learning curves, and the exact automated feedback history from Cycles 33–36. *(Note: a static HTML heading in `frontend/index.html` still reads "10-Condition Casino Stress-Test Matrix" from v1, while `app.js` renders all 12 v2 conditions.)*
+You can inspect all of these checkpoints and closed-loop cycles via `checkpoints/metrics.json` and `checkpoints/audit_report.json` (and the FastAPI `/api/metrics` & `/api/audit` endpoints), shown below in the lab & audit dashboard view:
 
 ![AlphaPoker Self-Play Lab and Audit dashboard showing 12-condition matrix and training curves](./docs/assets/ui_selfplay_lab.png)
 *Caption: `Self-Play Lab & Audit` view loaded directly from `checkpoints/best.pt`, `metrics.json`, and `audit_report.json`: `825,140` self-play hands, `1658` Legacy Audit Elo, `1,468,829` parameters, unseen-seed `9/12` pass rates (`+191.7 BB/100` Raw, `+192.2 BB/100` MCTS), and Cycles 33–36 feedback logs.*
@@ -226,22 +226,43 @@ Three honest takeaways jump off that chart:
 
 ---
 
-## 8. Try It Yourself & Reproducibility Guide
+## 8. Streamlined Interactive UI, How to Play & Gamified Boss Challenges
+
+To make it effortless to *feel* how AlphaPoker plays in practice—not just read Elo tables—the live Web UI (`frontend/` + `server/app.py`) was streamlined into a single-view casino table with native HTML `<dialog>` modals (**Setup**, **Rules**, **Results**) and a live **Side Inspector**:
+
+- **Top Bar Navigation:** Switch between **`Player vs AI`** and **`Auto Model`**, track live `Session X/N · Game Y/M` progress, toggle **`X-Ray Cards`** to peek at hidden hands, or open **`Setup`**, **`Rules`**, and **`Results`** modals.
+- **Clear Role Badges:** Every seat around the oval is labeled **`YOU`**, **`AI MODEL`** / **`AI CLONE`**, **`NPC`**, or **`BOSS`**.
+- **Side Inspector (`Budget & Series P&L` + `Model Action Space`):** Tracks Starting Budget, Current Budget, Net P&L (`$` / `BB` / `%`), and the current **Series Leader**, right above AlphaPoker's real-time 9-action distribution (`Prior P(a)` vs `Search π(a)`, `Visits N`, `Q (BB)`, Win Prob, EV, and a plain-English reasoning summary).
+- **How to Play (`Player vs AI`):** Open **`Setup`** to pick stakes and `X` sessions × `Y` games/session, act from the bottom dock (`Fold`, `Check/Call`, pot-fraction raises, slider, `All-In`), click **`Ask Coach`** anytime for live PUCT ISMCTS advice, and see who wins the full series in **`Results`**.
+- **How to Run (`Auto Model`):** Choose **`Self`**, **`NPCs`**, or one of **5 Gamified Boss Challenges** (`All-In Bandit`, `Nit Fortress`, `Mirror Hydra`, `Shark Gauntlet`, `Chaos Carnival`), step move-by-move with **`Step 1 Move`**, or click **`Fast-Forward Session`** / **`Fast-Forward All`** to jump straight to the series verdict.
+
+![AlphaPoker simplified Player vs AI UI with seat badges, Budget and Series P&L, and Model Action Space](./docs/assets/ui_player_vs_ai.png)
+*Caption: Streamlined `Player vs AI` view showing distinct `YOU`, `AI MODEL`, `AI CLONE`, and `NPC` seat badges, real-time `Budget & Series P&L` tracking, and the `Model Action Space` inspector with PUCT ISMCTS telemetry and reasoning.*
+
+![AlphaPoker Auto Model facing the All-In Bandit gamified boss challenge](./docs/assets/ui_auto_challenge.png)
+*Caption: `Auto Model` mode facing the `All-In Bandit` gamified challenge (`BOSS` badges), displaying table lifecycle events (exits/rejoins), live `Budget & Series P&L`, and `PUCT ISMCTS` visit counts `N` and `Q (BB)` values.*
+
+![AlphaPoker Session and Series Results modal showing overall winner after 3 sessions](./docs/assets/ui_series_results.png)
+*Caption: Native `<dialog>` `Session & Series Results` modal after fast-forwarding a 3-session × 10-game `All-In Bandit` series—making real-world variance and per-session P&L immediately tangible.*
+
+---
+
+## 9. Try It Yourself & Reproducibility Guide
 
 Despite those clear limits, AlphaPoker is genuinely fun to play against, inspect, and hack on. Because the pre-trained **`checkpoints/best.pt` (`5.90 MB`)** and Elo anchor **`checkpoints/legacy_best_v1.pt` (`2.27 MB`)** are committed right in the repository, you can launch the casino table in under two minutes with zero training.
 
 ### Quick Start (Play & Inspect Immediately)
 
 ```bash
-git clone <YOUR_REPO_URL>
-cd alphapoker
+git clone https://github.com/patelvishwa112/Alpha-poker.git
+cd Alpha-poker
 
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 ./run.sh
 ```
 
-Open **`http://127.0.0.1:8765`**, deal yourself a hand, toggle **X-Ray Cards** when you want to see how opponents are playing, and click **Ask AlphaPoker Coach** on tough turns or rivers to compare the network's gut prior against PUCT search Q-values in real time.
+Open **`http://127.0.0.1:8765`**, deal yourself a hand, toggle **X-Ray Cards** when you want to see how opponents are playing, click **Ask Coach** on tough turns or rivers to compare the network's gut prior against PUCT search Q-values in real time, or switch to **Auto Model** and launch a **Gamified Bot Challenge**.
 
 ### Verify the Test Suite (Including AST Self-Play Isolation)
 
@@ -265,7 +286,7 @@ Want to push past `Cycle 34`—for instance, tightening `AF`, expanding the acti
   --checkpoint-dir runs/elo_2200
 ```
 
-*(Full setup instructions, `train.py` vs `train_goal.py` Elo definitions, `--resume` tips, and optional Git LFS notes live in [README.md](./README.md). If you cross-post this Markdown to Medium or Substack, upload the 8 local PNGs from `docs/assets/` directly into the editor.)*
+*(Full setup instructions, UI navigation guide, `train.py` vs `train_goal.py` Elo definitions, `--resume` tips, and optional Git LFS notes live in [README.md](./README.md). If you cross-post this Markdown to Medium or Substack, upload the 11 local PNGs from `docs/assets/` directly into the editor.)*
 
 ---
 

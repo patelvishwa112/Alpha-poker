@@ -1,6 +1,6 @@
 # AlphaPoker
 
-**Pure zero-data self-play reinforcement learning + belief-driven Determinized ISMCTS for multi-player No-Limit Hold'em — complete with a live Casino Table Web UI, Brain Inspector, Profit Simulator, and Self-Play Lab.**
+**Pure zero-data self-play reinforcement learning + belief-driven Determinized ISMCTS for multi-player No-Limit Hold'em — complete with a streamlined Casino Table Web UI, live Model Action Space & Budget/P&L Side Inspector, Multi-Session Series Play, and 5 Gamified Bot Challenges.**
 
 > **Fun-Project Disclaimer:** AlphaPoker is a personal, open-source research showcase exploring AlphaGo-style zero-data self-play and imperfect-information search in multi-player No-Limit Hold'em. It is **not** a commercial GTO solver, real-money bot, or gambling/financial advice tool. All evaluations have finite-sample variance and documented strengths and limitations (see [BLOG.md](./BLOG.md)).
 
@@ -18,19 +18,34 @@
 
 ---
 
+## Live Web UI Preview
+
+### Player vs AI — Clear Role Badges, Live Budget/P&L & Action-Space Inspector
+![AlphaPoker Player vs AI mode with role badges, Budget and Series P&L, and Model Action Space](./docs/assets/ui_player_vs_ai.png)
+
+### Auto Model — Gamified Bot Challenges (`All-In Bandit`) & Live PUCT ISMCTS Reasoning
+![AlphaPoker Auto Model facing the All-In Bandit Boss Challenge with PUCT ISMCTS reasoning](./docs/assets/ui_auto_challenge.png)
+
+### Multi-Session Series Results — Native `<dialog>` Modal (`X` Sessions × `Y` Games)
+![AlphaPoker Session and Series Results modal showing overall winner and per-session P&L](./docs/assets/ui_series_results.png)
+
+---
+
 ## Repository Layout
 
 ```text
 alphapoker/
 ├── alphapoker/
 │   ├── engine/         # Cards, fast 5/6/7-card evaluator, 9-action space, PokerTable
-│   ├── mcts/           # DeterminizedISMCTS with card-removal beliefs & PUCT
+│   ├── mcts/           # DeterminizedISMCTS with card-removal beliefs, visit counts & reasoning
 │   ├── model/          # 560-dim scale-invariant features, PokerAlphaNet v2 & v1, range tracker
-│   └── training/       # SelfPlayTrainer, train.py, train_goal.py, auditor, evaluator, simulator
+│   └── training/       # SelfPlayTrainer, train.py, train_goal.py, challenges, auditor, evaluator, simulator
 ├── server/             # FastAPI backend (GameManager, TrainingManager, SimulationManager)
-├── frontend/           # 3-tab Web UI (Casino Table, Profit Simulator, Self-Play Lab)
+├── frontend/           # Streamlined single-view Web UI + native <dialog> modals (Setup, Rules, Results)
+├── docs/assets/        # Live Web UI screenshots & verified evaluation/training charts
 ├── checkpoints/        # Included pre-trained best.pt, legacy_best_v1.pt, and JSON metrics/audits
-├── tests/              # Pytest unit, leakage-invariance, AST isolation, and CLI smoke tests
+├── tests/              # 53 pytest tests (engine, MCTS, zero-leakage, AST isolation, challenges, CLI)
+├── BLOG.md             # Candid research deep-dive & evaluation report
 ├── pyproject.toml      # Package metadata, dependencies, and pytest configuration
 └── run.sh              # Convenience Web UI launcher
 ```
@@ -44,8 +59,8 @@ Requires **Python 3.11+**.
 ### Option A: Using `uv` (Recommended)
 
 ```bash
-git clone <YOUR_REPO_URL>
-cd alphapoker
+git clone https://github.com/patelvishwa112/Alpha-poker.git
+cd Alpha-poker
 
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
@@ -54,8 +69,8 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ### Option B: Standard `python -m venv` + `pip`
 
 ```bash
-git clone <YOUR_REPO_URL>
-cd alphapoker
+git clone https://github.com/patelvishwa112/Alpha-poker.git
+cd Alpha-poker
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -86,10 +101,48 @@ Or run `uvicorn` directly on localhost:
 HOST=127.0.0.1 PORT=8765 .venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8765
 ```
 
-Open **http://127.0.0.1:8765** in your browser to explore:
-- **Casino Table:** Play vs AI or Watch AI Battle (2–8 seats, $10 micro to $3M+ high-roller tables), toggle **X-Ray Cards**, click **Ask AlphaPoker Coach**, and inspect live neural priors, MCTS visit policies, Q-values, and opponent range beliefs in the **Brain Inspector**.
-- **Profit Simulator:** Run configurable multi-session bankroll simulations across casino player pools with game-by-game drill-down.
-- **Self-Play Lab & Audit:** View the 12-condition stress-test matrix, training curves, and automated closed-loop feedback history from `checkpoints/metrics.json` and `checkpoints/audit_report.json`.
+Open **http://127.0.0.1:8765** in your browser. Here is how to navigate the UI and play both modes step by step.
+
+### UI Navigation Map
+- **Top Bar (Left to Right):**
+  - **Mode Switch (`Player vs AI` | `Auto Model`):** Toggle between playing hands yourself against AlphaPoker or watching AlphaPoker play autonomously.
+  - **Series Pill (`Session X/N · Game Y/M · Elo 1658`):** Live progress through your configured multi-session series plus the active checkpoint Elo.
+  - **`X-Ray Cards` Checkbox:** Reveal hidden opponent hole cards at any time to learn how the model reads and exploits them.
+  - **`Setup` Button:** Opens the native `<dialog>` modal to configure stakes (`$10`–`$3M+`), number of sessions (`X`), games per session (`Y`), seats (`2–8`), opponent lineup or Gamified Boss Challenge, and MCTS search depth.
+  - **`Rules` Button:** Opens the official trained-model No-Limit Hold'em rules & lifecycle reference modal.
+  - **`Results` Button:** Opens the **Session & Series Results** modal showing per-session P&L and the overall series winner.
+- **Seat Role Badges Around the Table:**
+  - **`YOU`** (green): Your human seat in `Player vs AI` mode.
+  - **`AI MODEL`** (gold): The flagship `checkpoints/best.pt` AlphaPoker seat being tracked.
+  - **`AI CLONE`** (gold/muted): Additional AlphaPoker seats when playing multi-AI tables or Mirror matches.
+  - **`NPC`** (slate): Scripted casino opponents (`TAG`, `LAG`, `Station`, `Random`, `GTO Pro`, `Shark`).
+  - **`BOSS`** (purple): Gamified challenge bosses in `Auto Model` boss challenges.
+- **Right Side Inspector:**
+  - **`Budget & Series P&L` Card:** Tracks Starting Budget, Current Budget, Net P&L (`$` / `BB` / `%`), hands won, rebuys, and who currently leads the series (`You Lead`, `Model Leads`, `Opponent Leads`, or `Tied`).
+  - **`Model Action Space` Card:** Displays AlphaPoker's real-time 9-action decision breakdown — **Win Prob**, **EV (BB)**, a plain-English **Reasoning Summary**, **Neural Prior `P(a)`** (blue bar) vs. **Search Policy `π(a)`** (gold bar), **Visits `N`**, and **Q-value (`Q (BB)`)**.
+
+### Step-by-Step: How to Play (`Player vs AI`)
+1. Click **`Player vs AI`** in the top bar (selected by default).
+2. *(Optional)* Click **`Setup`** to pick your stakes preset (e.g., Casino `$1/$2`, VIP `$50/$100`, High-Roller `$5K/$10K`), set **`Sessions (X)`** and **`Games / Session (Y)`**, choose table seats (`2–8`), and click **Start Series**.
+3. On your turn (your **`YOU`** seat glows gold), use the **Action Dock** at the bottom:
+   - Click **`Fold`**, **`Check` / `Call`**, **`All-In`**, a pot-fraction raise preset (`Bet 33%`–`Bet 250%`), or dial in a custom amount with the **Raise To** slider and click **`Raise`**.
+4. Stuck on a tough spot? Click **`Ask Coach`** — AlphaPoker runs a live PUCT ISMCTS search from your seat and populates the **Model Action Space** panel on the right with its recommended move, Win Prob, EV, and reasoning.
+5. After each hand finishes, click **`Deal Next Hand`** (or **`Start Next Session`** when `Y` games complete). When all `X` sessions finish, the **Session & Series Results** modal opens automatically to crown the overall winner (**You vs. AlphaPoker AI**).
+
+### Step-by-Step: How to Run (`Auto Model` & Gamified Boss Challenges)
+1. Click **`Auto Model`** in the top bar (or open **`Setup`** and switch Mode to **Auto Model**).
+2. Choose who challenges AlphaPoker:
+   - **`Self`**: AlphaPoker mirror table against clones of itself.
+   - **`NPCs`**: Mixed casino regulars and recreational players (`TAG`, `LAG`, `Station`, `Random`, `GTO Pro`, `Shark`).
+   - **`Gamified Challenge`**: Pick one of 5 themed boss gauntlets (`All-In Bandit`, `Nit Fortress`, `Mirror Hydra`, `Shark Gauntlet`, `Chaos Carnival`) with **`BOSS`** badges.
+3. Set **`Sessions (X)`** and **`Games / Session (Y)`** and start the series.
+4. Control playback from the bottom **Auto Dock**:
+   - **`Pause Auto-Play` / `Resume Auto-Play`** and the **Speed slider** (`0.10s–1.50s`) control live hand-by-hand watching.
+   - **`Step 1 Move`** advances one decision at a time so you can inspect every update in **Model Action Space**.
+   - **`Fast-Forward Session`** completes the rest of the current session instantly; **`Fast-Forward All`** runs the entire `X × Y` series and pops open the **Session & Series Results** modal with the overall winner.
+
+### Programmatic APIs
+The FastAPI backend also exposes `GET /api/challenges`, `POST /api/game/fast_forward`, `POST /api/sim/start` (multi-session bankroll simulator), `GET /api/metrics`, and `GET /api/audit`.
 
 ---
 
